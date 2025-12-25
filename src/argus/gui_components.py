@@ -5,7 +5,7 @@ from pytablericons import TablerIcons, OutlineIcon
 import requests
 from io import BytesIO
 
-from argus_util import argus_log
+from argus.util import argus_log
 
 
 def read_png_from_url(url, size):

@@ -6,9 +6,9 @@ import sys
 
 from slpp import slpp
 
-from argus_network import send_run_data
+from argus.network import send_run_data
 from argus_parsing import parse_data
-from argus_util import argus_log, get_user_data_dir, is_installation
+from argus.util import argus_log, get_user_data_dir, is_installation
 
 observer_running = True
 

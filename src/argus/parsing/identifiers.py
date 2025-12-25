@@ -1,4 +1,4 @@
-from argus_parsing_data import argus_parsing_data
+from argus.parsing.data import argus_parsing_data
 
 
 def is_in_list(trait, trait_list):

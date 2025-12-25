@@ -3,17 +3,17 @@ import json
 import semver
 import asyncio
 from async_tkinter_loop import async_mainloop
-from argus_gui import (
+from argus.gui import (
     check_twitch_connection,
     make_main_gui,
     make_timeout_gui,
     make_update_gui,
 )
 
-import argus_gui_components
-from argus_observing import observer_loop
+import argus.gui_components as gui_components
+from argus.observing import observer_loop
 
-from argus_util import argus_backend, argus_version, argus_log, clean_log
+from argus.util import argus_backend, argus_version, argus_log, clean_log
 
 
 def backend_available():
@@ -60,7 +60,7 @@ def main():
             check_event_loop.create_task(observer_loop())
 
     # start the Tkinter event loop
-    async_mainloop(argus_gui_components.root, check_event_loop)
+    async_mainloop(gui_components.root, check_event_loop)
 
 
 if __name__ == "__main__":

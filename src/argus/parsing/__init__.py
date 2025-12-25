@@ -1,15 +1,15 @@
-from argus_parsing_elements import build_elemental_data
-from argus_parsing_familiars import build_familiar_data
-from argus_parsing_identifiers import (
+from argus.parsing.elements import build_elemental_data
+from argus.parsing.familiars import build_familiar_data
+from argus.parsing.identifiers import (
     is_arcana,
     is_boon_with_rarity,
     is_extra_boon,
     is_familiar,
     is_weapon,
 )
-from argus_parsing_pins import build_pin_data
-from argus_parsing_vows import build_vow_data
-from argus_util import DATA_SEPARATOR, argus_log
+from argus.parsing.pins import build_pin_data
+from argus.parsing.vows import build_vow_data
+from argus.util import DATA_SEPARATOR, argus_log
 
 
 def read_rarity(trait):

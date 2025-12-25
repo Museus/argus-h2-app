@@ -1,6 +1,6 @@
 import asyncio
 import requests
-from argus_util import argus_log, argus_backend, get_user_data_dir
+from argus.util import argus_log, argus_backend, get_user_data_dir
 import urllib
 import webbrowser
 import secrets
