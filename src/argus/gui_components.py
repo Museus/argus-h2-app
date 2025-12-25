@@ -5,10 +5,10 @@ from pytablericons import TablerIcons, OutlineIcon
 import requests
 from io import BytesIO
 
-from argus.util import argus_log
+from argus.logging import logger
 
 
-def read_png_from_url(url, size):
+def read_png_from_url(url: str, size: int):
     """
     Reads a PNG image from a given URL and returns a Pillow Image object.
     """
@@ -21,23 +21,26 @@ def read_png_from_url(url, size):
 
         # Ensure it's a PNG, or handle other formats if needed
         if img.format != "PNG":
-            argus_log(
-                f"Warning: Image at {url} is not a PNG, but a {img.format}. Attempting to process anyway."
+            logger.warning(
+                "Image at %s is not a PNG, but a %s. Attempting to process anyway.",
+                url,
+                img.format,
             )
 
         img = img.resize([size, size])
 
         return ImageTk.PhotoImage(img)
     except requests.exceptions.RequestException as e:
-        argus_log(f"Error downloading image from {url}: {e}")
+        logger.error("Error downloading image from %s: %s", url, e)
         return None
     except Image.UnidentifiedImageError:
-        argus_log(
-            f"Error: Cannot identify image file from {url}. It might not be a valid image or the format is unsupported."
+        logger.error(
+            "Error: Cannot identify image file from %s. It might not be a valid image or the format is unsupported.",
+            url,
         )
         return None
     except Exception as e:
-        argus_log(f"An unexpected error occurred: {e}")
+        logger.error(e)
         return None
 
 

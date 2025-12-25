@@ -8,7 +8,8 @@ from slpp import slpp
 
 from argus.network import send_run_data
 from argus_parsing import parse_data
-from argus.util import argus_log, get_user_data_dir, is_installation
+from argus.util import get_user_data_dir, is_installation
+from argus.logging import logger
 
 observer_running = True
 
@@ -59,9 +60,9 @@ def init_save_dir():
                     timestamp = entry.stat().st_mtime
                     save_dir_state[entry.name] = timestamp
     except FileNotFoundError:
-        argus_log(f"Error: Directory not found at '{save_dir_path}'")
+        logger.error("Directory not found: %s", save_dir_path)
     except PermissionError:
-        argus_log(f"Error: Permission denied to access '{save_dir_path}'")
+        logger.error("Permission denied to access '%s'", save_dir_path)
 
 
 def find_newest_changed_save():
@@ -75,7 +76,7 @@ def find_newest_changed_save():
                 if entry.name.endswith("_Temp.sav"):
                     # Get the last modified timestamp (float representing seconds since the epoch)
                     timestamp = entry.stat().st_mtime
-                    # argus_log(f"Found {entry.name} with timestamp {timestamp}")
+                    logger.debug("Found %s with timestamp %s", entry.name, timestamp)
                     if entry.name not in save_dir_state:
                         # first time we see a new temp file, we just add it
                         save_dir_state[entry.name] = timestamp
@@ -86,9 +87,9 @@ def find_newest_changed_save():
                             newest_time = timestamp
                             newest_file = entry.name
     except FileNotFoundError:
-        argus_log(f"Error: Directory not found at '{save_dir_path}'")
+        logger.error("Directory not found at '%s'", save_dir_path)
     except PermissionError:
-        argus_log(f"Error: Permission denied to access '{save_dir_path}'")
+        logger.error("Permission denied to access '%s'", save_dir_path)
 
     if newest_time != 0:
         return newest_file
@@ -98,6 +99,7 @@ def find_newest_changed_save():
 
 def read_save_file(save_file_path):
     working_path = "."
+
     # this will be true if we are running an .exe and not a python script any more
     if is_installation():
         working_path = Path(sys.executable).parent
@@ -116,20 +118,20 @@ def read_save_file(save_file_path):
         # wait to finish extracting
         extractor_process.wait(4)
     except FileNotFoundError:
-        argus_log("Problem starting save extractor. Aborting.")
+        logger.error("Problem starting save extractor. Aborting.")
         return "INVALID"
     except subprocess.TimeoutExpired:
-        argus_log("Save extraction took too long. Aborting cycle.")
+        logger.error("Save extraction took too long. Aborting cycle.")
         return "INVALID"
 
     try:
         with open(lua_file_path, "r") as file:
             content = file.read()
     except FileNotFoundError:
-        argus_log(f"Error: The file '{lua_file_path}' was not found.")
+        logger.error("The file %s was not found.", lua_file_path)
         return "INVALID"
     except Exception as e:
-        argus_log(f"An error occurred while reading lua: {e}")
+        logger.error("An error occurred while reading lua: %s", e)
         return "INVALID"
 
     save_data = slpp.decode("{" + content + "}")
@@ -145,10 +147,10 @@ async def observer_loop():
             newest_changed_save = find_newest_changed_save()
             if newest_changed_save is not None:
                 save_file_path = os.path.join(save_dir_path, newest_changed_save)
-                argus_log("Sending data for savefile " + save_file_path)
+                logger.info("Sending data for savefile " + save_file_path)
                 argus_data = read_save_file(save_file_path)
                 if argus_data == "INVALID":
-                    argus_log("Skipping cycle")
+                    logger.debug("Skipping cycle")
                 else:
                     send_run_data(argus_data)
 

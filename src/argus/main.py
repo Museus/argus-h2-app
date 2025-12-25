@@ -13,7 +13,8 @@ from argus.gui import (
 import argus.gui_components as gui_components
 from argus.observing import observer_loop
 
-from argus.util import argus_backend, argus_version, argus_log, clean_log
+from argus.util import argus_backend, argus_version
+from argus.logging import logger, clean_log
 
 
 def backend_available():
@@ -41,8 +42,10 @@ def update_check():
             return False
 
     else:
-        argus_log(
-            f"Update check got code {response.status_code} with response: {response.text}"
+        logger.info(
+            "Update check got code %d with response: %s",
+            response.status_code,
+            response.text,
         )
 
     return True

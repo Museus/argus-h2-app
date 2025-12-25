@@ -9,7 +9,8 @@ from argus.parsing.identifiers import (
 )
 from argus.parsing.pins import build_pin_data
 from argus.parsing.vows import build_vow_data
-from argus.util import DATA_SEPARATOR, argus_log
+from argus.util import DATA_SEPARATOR
+from argus.logging import logger
 
 
 def read_rarity(trait):
@@ -83,8 +84,9 @@ def parse_data(save_data):
         or "Hero" not in save_data["CurrentRun"]
         or "Traits" not in save_data["CurrentRun"]["Hero"]
     ):
-        argus_log("Malformed save_data. Couldn't find hero traits.")
+        logger.error("Malformed save_data. Couldn't find hero traits.")
         return "INVALID"
+
     hero_traits = save_data["CurrentRun"]["Hero"]["Traits"]
     for trait in hero_traits:
         if is_boon_with_rarity(trait):
@@ -99,11 +101,11 @@ def parse_data(save_data):
             parsed_data["arcanaData"] += read_arcana(trait) + " "
 
     if parsed_data["weaponData"] == "":
-        argus_log("Couldn't find weapon data.")
+        logger.error("Couldn't find weapon data.")
         return "INVALID"
 
     if parsed_data["familiarData"] == "INVALID":
-        argus_log("Incomplete familiar data.")
+        logger.error("Incomplete familiar data.")
         return "INVALID"
 
     if "Elements" in save_data["CurrentRun"]["Hero"]:
