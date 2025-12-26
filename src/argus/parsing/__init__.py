@@ -1,123 +1,92 @@
-from argus.parsing.elements import build_elemental_data
-from argus.parsing.familiars import build_familiar_data
-from argus.parsing.identifiers import (
-    is_arcana,
-    is_boon_with_rarity,
-    is_extra_boon,
-    is_familiar,
-    is_weapon,
-)
-from argus.parsing.pins import build_pin_data
-from argus.parsing.vows import build_vow_data
-from argus.util import DATA_SEPARATOR
+from typing import Any, Optional
+
 from argus.logging import logger
+from argus.parsing.elements import HeroElements
+from argus.parsing.traits import HeroTrait, TRAIT_TYPE
+from argus.parsing.vows import Vows
+from argus.parsing.save import SaveData
+from argus.util import DATA_SEPARATOR
 
 
-def read_rarity(trait):
-    if "IsElementalTrait" in trait and trait["IsElementalTrait"]:
-        return "Infusion"
-    if "Rarity" not in trait:
-        return "Common"
-    return trait["Rarity"]
+class SaveDataSummary:
+    boonData: list[HeroTrait]
+    extraData: list[HeroTrait]
+    weaponData: Optional[HeroTrait]
+    familiarData: Optional[HeroTrait]
+    elementalData: Optional[HeroElements]
+    vowData: Optional[Vows]
+    arcanaData: list[HeroTrait]
+    pinData: list[HeroTrait]
+
+    def __init__(self):
+        self.boons = []
+        self.extraData = []
+        self.weaponData = None
+        self.familiarData = None
+        self.elementalData = None
+        self.vowData = None
+        self.arcanaData = []
+        self.pinData = []
+
+    def add_trait(self, trait: HeroTrait):
+        trait_type = trait.classify()
+        if trait_type == TRAIT_TYPE("Boon"):
+            self.boonData.append(trait)
+        elif trait_type == TRAIT_TYPE("Extra"):
+            self.extraData.append(trait)
+        elif trait_type == TRAIT_TYPE("Weapon"):
+            self.weaponData = trait
+        elif trait_type == TRAIT_TYPE("Familiar"):
+            self.familiarData = trait
+        elif trait_type == TRAIT_TYPE("Arcana"):
+            self.arcanaData.append(trait)
+        elif trait_type == TRAIT_TYPE("Pin"):
+            self.pinData.append(trait)
+
+    def serialize_arcana(self) -> str:
+        arcana_rarity_mapping = {
+            "Common": "1",
+            "Rare": "2",
+            "Epic": "3",
+            "Heroic": "4",
+        }
+
+        arcana_strings = [
+            f"{arcana_rarity_mapping[arcana.rarity]}{DATA_SEPARATOR}{arcana.name}"
+            for arcana in self.arcanaData
+            if arcana.rarity in arcana_rarity_mapping
+        ]
+
+        return " ".join(arcana_strings) or "NOARCANA"
+
+    def serialize_pins(self) -> str:
+        pin_names = [pin.name for pin in self.pinData]
+        return DATA_SEPARATOR.join(pin_names) or "NOPINS"
 
 
-def read_rarity_and_name(trait):
-    rarity = read_rarity(trait)
-    return rarity + DATA_SEPARATOR + trait["Name"]
+def parse_data(save_data: dict[str, Any]) -> SaveDataSummary:
+    summary = SaveDataSummary()
 
+    try:
+        parsed_data = SaveData(**save_data)
+    except Exception:
+        logger.exception("Malformed save_data. Couldn't find hero traits.")
+        raise
 
-arcana_rarity_mapping = {
-    "Common": "1",
-    "Rare": "2",
-    "Epic": "3",
-    "Heroic": "4",
-}
-
-
-def read_arcana(arcana_trait):
-    arcana_rarity = "1"
-
-    if "Rarity" in arcana_trait:
-        arcana_rarity = arcana_rarity_mapping[arcana_trait["Rarity"]]
-
-    return arcana_rarity + DATA_SEPARATOR + arcana_trait["Name"]
-
-
-def clean_parsed_data(parsed_data):
-    if parsed_data["boonData"] == "":
-        parsed_data["boonData"] = "NOBOONS"
-    if parsed_data["extraData"] == "":
-        parsed_data["extraData"] = "NOEXTRAS"
-    if parsed_data["weaponData"] == "":
-        parsed_data["weaponData"] = "NOWEAPONS"
-    if parsed_data["familiarData"] == "":
-        parsed_data["familiarData"] = "NOFAMILIARS"
-    if parsed_data["elementalData"] == "":
-        parsed_data["elementalData"] = "NOELEMENTS"
-    if parsed_data["vowData"] == "":
-        parsed_data["vowData"] = "NOVOWS"
-    if parsed_data["arcanaData"] == "":
-        parsed_data["arcanaData"] = "NOARCANA"
-    if parsed_data["pinData"] == "":
-        parsed_data["pinData"] = "NOPINS"
-
-    for key in parsed_data:
-        parsed_data[key] = parsed_data[key].strip()
-
-    return parsed_data
-
-
-def parse_data(save_data):
-    parsed_data = {
-        "boonData": "",
-        "extraData": "",
-        "weaponData": "",
-        "familiarData": "",
-        "elementalData": "",
-        "vowData": "",
-        "arcanaData": "",
-        "pinData": "",
-    }
-
-    if (
-        "CurrentRun" not in save_data
-        or "Hero" not in save_data["CurrentRun"]
-        or "Traits" not in save_data["CurrentRun"]["Hero"]
-    ):
-        logger.error("Malformed save_data. Couldn't find hero traits.")
-        return "INVALID"
-
-    hero_traits = save_data["CurrentRun"]["Hero"]["Traits"]
+    hero_traits = parsed_data.current_run.hero.traits
     for trait in hero_traits:
-        if is_boon_with_rarity(trait):
-            parsed_data["boonData"] += read_rarity_and_name(trait) + " "
-        if is_extra_boon(trait):
-            parsed_data["extraData"] += read_rarity_and_name(trait) + " "
-        if is_weapon(trait):
-            parsed_data["weaponData"] = read_rarity_and_name(trait)
-        if is_familiar(trait):
-            parsed_data["familiarData"] = build_familiar_data(trait, hero_traits)
-        if is_arcana(trait):
-            parsed_data["arcanaData"] += read_arcana(trait) + " "
+        summary.add_trait(trait)
 
-    if parsed_data["weaponData"] == "":
+    if not summary.weaponData:
         logger.error("Couldn't find weapon data.")
-        return "INVALID"
+        raise ValueError("Incomplete weapon data.")
 
-    if parsed_data["familiarData"] == "INVALID":
+    if not summary.familiarData:
         logger.error("Incomplete familiar data.")
-        return "INVALID"
+        raise ValueError("Incomplete familiar data.")
 
-    if "Elements" in save_data["CurrentRun"]["Hero"]:
-        hero_elements = save_data["CurrentRun"]["Hero"]["Elements"]
-        parsed_data["elementalData"] = build_elemental_data(hero_elements)
+    summary.elementalData = parsed_data.current_run.hero.elements
+    summary.pinData = parsed_data.game_state.store_item_pins
+    summary.vowData = parsed_data.game_state.shrine_upgrades
 
-    if "StoreItemPins" in save_data["GameState"]:
-        all_pins = save_data["GameState"]["StoreItemPins"]
-        parsed_data["pinData"] = build_pin_data(all_pins)
-
-    if "ShrineUpgrades" in save_data["GameState"]:
-        all_vows = save_data["GameState"]["ShrineUpgrades"]
-        parsed_data["vowData"] = build_vow_data(all_vows)
-
-    return clean_parsed_data(parsed_data)
+    return summary
