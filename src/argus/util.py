@@ -4,10 +4,6 @@ from pathlib import Path
 
 DATA_SEPARATOR = ";;"
 
-argus_version = "1.1.2"
-argus_backend = "https://argus-h2-backend.fly.dev"
-# argus_backend = "https://argus-h2-backend-test.fly.dev"
-
 
 def is_installation():
     return getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")

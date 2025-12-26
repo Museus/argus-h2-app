@@ -1,0 +1,5 @@
+EXTENSION_ID = "sl19e3aebmadlewzt7mxfv3j3llwwv"
+ARGUS_PROTOCOL_VERSION = "2"
+ARGUS_DEFAULT_BACKEND = "https://argus-h2-backend.fly.dev"
+ARGUS_DEFAULT_TEST_BACKEND = "https://argus-h2-backend-test.fly.dev"
+ARGUS_VERSION = "1.1.2"

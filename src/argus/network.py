@@ -1,101 +1,151 @@
-import asyncio
 import requests
-from urllib.parse import quote_plus
 import webbrowser
 import secrets
-import configparser
-import os
 
-from argus.util import argus_backend, get_user_data_dir
+from pydantic import BaseModel
+
+from argus.credentials import get_argus_token
+from argus.info import ARGUS_PROTOCOL_VERSION, EXTENSION_ID
 from argus.logging import logger
+from argus.settings import ArgusConfig
 
-extension_id = "sl19e3aebmadlewzt7mxfv3j3llwwv"
-config_file_path = os.path.join(get_user_data_dir(), "argus_token.ini")
+TWITCH_AUTH_URL = "https://id.twitch.tv/oauth2/authorize"
 
 
-async def do_argus_auth():
-    config = configparser.ConfigParser()
-    base_url = "https://id.twitch.tv/oauth2/authorize"
-    stateBytes = secrets.token_hex(16)
-    claimsString = '{"userinfo": {"picture":null}}'
-    params = {
-        "response_type": "code",
-        "client_id": extension_id,
-        "state": stateBytes,
-        "redirect_uri": argus_backend + "/oauth_token",
-        "scope": quote_plus("openid"),
-        "claims": quote_plus(claimsString),
-    }
+class TwitchAuthenticationRequestParams(BaseModel):
+    response_type: str
+    client_id: str
+    state: str
+    redirect_uri: str
+    scope: str
+    claims: str
 
-    target_url = base_url + "?"
 
-    for key, value in params.items():
-        target_url += key + "=" + value + "&"
+class ArgusAuthenticationRequestParams(BaseModel):
+    argusProtocolVersion: str
+    state: str
 
-    webbrowser.open(target_url)
-    retries = 60
-    while retries > 0:
-        response = requests.post(
-            argus_backend + "/get_argus_token",
-            json={"argusProtocolVersion": "2", "state": stateBytes},
-            timeout=60,
+
+class ApiClient:
+    _state_bytes: str | None
+    argus_backend: str | None
+    argus_token: str | None
+    profile_pic: str | None
+    session: requests.sessions.Session
+
+    def __init__(self):
+        self.argus_token = None
+        self.profile_pic = None
+
+        self.load_config()
+
+        self.session = requests.sessions.Session()
+        self.session.headers.update(
+            {
+                "Argus-Protocol-Version": ARGUS_PROTOCOL_VERSION,
+            }
         )
 
-        logger.info("asked for argus token and got: %s", response.text)
-        if response.status_code == 200 and response.text != "FAIL":
-            response_data = response.text.split("\n")
-            if len(response_data) != 2:
-                logger.info("Got strange response data: %s", response.text)
-                return None, None
-            new_argus_token = response_data[0]
-            new_profile_pic = response_data[1]
-            config["DEFAULT"] = {
-                "argus_token": new_argus_token,
-                "profile_pic": new_profile_pic,
-            }
-            with open(config_file_path, "w") as config_file:
-                config.write(config_file)
-            return new_argus_token, new_profile_pic
-        else:
-            retries = retries - 1
-        await asyncio.sleep(1)
-    return None, None
+        if self.load_argus_token():
+            self.session.headers.update(
+                {
+                    "Authorization": f"Bearer {self.argus_token}",
+                }
+            )
 
+    @property
+    def state_bytes(self) -> str:
+        if not self._state_bytes:
+            self._state_bytes = secrets.token_urlsafe(16)
 
-def check_argus_token_ok(argus_token: str) -> bool:
-    response = requests.get(
-        argus_backend + "/check_argus_token",
-        params={"argusProtocolVersion": "2", "argus_token": argus_token},
-    )
-    logger.info("checking token, got response %s", response.text)
-    return response.status_code == 200 and response.text == "token_ok"
+        return self._state_bytes
 
+    def load_argus_token(self):
+        self.argus_token = get_argus_token()
+        return self.argus_token
 
-def get_argus_token() -> str:
-    config = configparser.ConfigParser()
-    config.read(config_file_path)
+    def load_config(self):
+        config = ArgusConfig.load_from_file()
+        self.profile_pic = config.profile_pic
+        self.argus_backend = config.backend_url
 
-    if "DEFAULT" in config and "argus_token" in config["DEFAULT"]:
-        argus_token = config["DEFAULT"]["argus_token"]
-        profile_pic = config["DEFAULT"]["profile_pic"]
-        if check_argus_token_ok(argus_token):
-            return argus_token, profile_pic
+    def save_config(self):
+        config = ArgusConfig(
+            profile_pic=self.profile_pic, backend_url=self.argus_backend
+        )
+        config.write_to_file()
 
-    return "FAIL", None
+    def _generate_twitch_auth_url(self) -> str:
+        request_params = TwitchAuthenticationRequestParams(
+            response_type="code",
+            client_id=EXTENSION_ID,
+            state=self.state_bytes,
+            redirect_uri=f"{self.argus_backend}/oauth_token",
+            scope="openid",
+            claims='{"userinfo": {"picture": null}}',
+        )
 
+        req = requests.PreparedRequest()
+        req.prepare_url(TWITCH_AUTH_URL, request_params.model_dump())  # type: ignore (3rd-party dependency)
 
-def send_run_data(run_data):
-    argus_token, _ = get_argus_token()
-    if argus_token == "FAIL":
-        logger.info("Failed to read argus token from config file.")
-    else:
-        logger.info("Sending run data:\n%s", str(run_data))
-        response = requests.post(
-            argus_backend + "/run_info",
+        if not req.url:
+            raise ValueError("Failed to generate Twitch authentication URL")
+
+        return req.url
+
+    def authenticate_with_twitch(self):
+        url = self._generate_twitch_auth_url()
+        webbrowser.open(url)
+
+    def authenticate_with_argus(self):
+        response = self.session.post(
+            f"{self.argus_backend}/get_argus_token",
             json={
-                "argusProtocolVersion": "2",
-                "argusToken": argus_token,
+                "state": self.state_bytes,
+            },
+            timeout=60,
+        )
+        response.raise_for_status()
+
+        response_data = response.text.split("\n")
+        if len(response_data) != 2:
+            logger.info("Got strange response data: %s", response.text)
+            return None, None
+
+        self.argus_token, self.profile_pic = response_data
+
+        self.session.headers.update({"Authorization": f"Bearer {self.argus_token}"})
+        self.save_config()
+
+    def check_argus_token(self) -> bool:
+        try:
+            response = requests.get(f"{self.argus_backend}/check_argus_token")
+
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            logger.info("Argus token check failed: %s", str(exc))
+            return False
+
+        return True
+
+    def ping(self):
+        response = requests.get(f"{self.argus_backend}/ping")
+        response.raise_for_status()
+
+    def get_latest_app_version(self):
+        response = requests.get(f"{self.argus_backend}/get_newest_app_version")
+        response.raise_for_status()
+
+        return response.json()
+
+    def post_run_data(self, run_data: dict[str, str]):
+        logger.info("Sending run data:\n%s", str(run_data))
+        requests.post(
+            f"{self.argus_backend}/run_info",
+            json={
                 "runData": run_data,
             },
         )
-        logger.info("Run info response: %s", str(response))
+
+
+api_client = ApiClient()

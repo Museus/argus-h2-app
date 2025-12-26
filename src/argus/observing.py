@@ -6,8 +6,8 @@ import sys
 
 from slpp import slpp
 
-from argus.network import send_run_data
-from argus_parsing import parse_data
+from argus.network import api_client
+from argus.parsing import parse_data
 from argus.util import get_user_data_dir, is_installation
 from argus.logging import logger
 
@@ -152,6 +152,6 @@ async def observer_loop():
                 if argus_data == "INVALID":
                     logger.debug("Skipping cycle")
                 else:
-                    send_run_data(argus_data)
+                    api_client.send_run_data(argus_data)
 
         await asyncio.sleep(5)

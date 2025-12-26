@@ -5,10 +5,12 @@ from async_tkinter_loop import async_handler
 from tkinter import filedialog
 import os
 
-from argus.network import do_argus_auth, get_argus_token, check_argus_token_ok
-from argus.util import argus_version
+from argus.network import ApiClient
+from argus.info import ARGUS_VERSION
 import argus.gui_components as gui_components
 import argus.observing as observing
+
+api_client = ApiClient()
 
 
 def has_sav_files(some_dir):
@@ -112,7 +114,7 @@ def setup_root():
     gui_components.root.columnconfigure(0, weight=1)
     gui_components.root.columnconfigure(1, weight=1)
     gui_components.root.rowconfigure(0, weight=1)
-    gui_components.root.title("Argus " + argus_version)
+    gui_components.root.title(f"Argus {ARGUS_VERSION}")
 
     window_icon_image = tk.PhotoImage(file=os.path.join("img", "logo192.png"))
     gui_components.root.iconphoto(True, window_icon_image)
@@ -177,7 +179,7 @@ def make_main_gui():
     gui_components.info_label.grid(row=8, column=0, columnspan=2)
 
 
-def make_update_gui(changelog):
+def make_update_gui(changelog: list[str]):
     setup_root()
 
     # empty row as a separator
