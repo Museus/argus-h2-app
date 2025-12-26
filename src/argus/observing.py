@@ -1,157 +1,125 @@
-import asyncio
-import os
 import subprocess
 from pathlib import Path
-import sys
+from typing import Any, TYPE_CHECKING
+from tempfile import NamedTemporaryFile
 
 from slpp import slpp
 
 from argus.network import api_client
 from argus.parsing import parse_data
-from argus.util import get_user_data_dir, is_installation
+from argus.util import get_working_path
 from argus.logging import logger
 
-observer_running = True
+from watchdog.events import DirModifiedEvent, FileModifiedEvent, FileSystemEventHandler
+from watchdog.observers import Observer
 
-save_dir_path_good = False
-argus_token_good = False
-
-save_dir_path = ""
-save_dir_state = {}
-argus_token = ""
+if TYPE_CHECKING:
+    from watchdog.observers.api import BaseObserver
 
 
-def set_save_dir_path(new_save_dir_path):
-    global save_dir_path, save_dir_path_good
+class ModifiedSaveHandler(FileSystemEventHandler):
+    def __init__(self, observer: "SaveDirectoryObserver", *args: Any, **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self.observer = observer
 
-    save_dir_path = new_save_dir_path
-    save_dir_path_good = True
+    def on_modified(self, event: DirModifiedEvent | FileModifiedEvent) -> None:
+        super().on_modified(event)
 
-    init_save_dir()
+        file_path = str(event.dest_path)
+        if not file_path.endswith("_Temp.sav"):
+            return
 
+        logger.info("Sending data for savefile: %s", file_path)
+        argus_data = self.observer.parse_save_file(file_path)
+        if argus_data == "INVALID":
+            logger.warning("Invalid save data, skipping cycle")
+            return
 
-def unset_save_dir_path():
-    global save_dir_path_good, save_dir_state
-
-    save_dir_path_good = False
-    save_dir_state = {}
-
-
-def set_argus_token(new_argus_token):
-    global argus_token, argus_token_good
-
-    argus_token = new_argus_token
-    argus_token_good = True
+        api_client.post_run_data(argus_data)
 
 
-def unset_argus_token():
-    global argus_token_good
+class SaveDirectoryObserver:
+    save_dir_path: Path | None
+    lua_file_path: Path
+    observer: BaseObserver
 
-    argus_token_good = False
+    def __init__(self):
+        self.save_dir_path = None
+        self.observer = Observer()
 
+        try:
+            self.lua_file_path = Path(NamedTemporaryFile().name)
+        except Exception:
+            logger.exception("Failed to create lua tempfile.")
+            raise
 
-def init_save_dir():
-    global save_dir_state
+    def initialize_save_directory(self):
+        if not self.save_dir_path:
+            logger.error("Tried to initialize save directory without a value!")
+            raise ValueError()
 
-    try:
-        with os.scandir(save_dir_path) as entries:
-            for entry in entries:
-                if entry.name.endswith("_Temp.sav"):
-                    timestamp = entry.stat().st_mtime
-                    save_dir_state[entry.name] = timestamp
-    except FileNotFoundError:
-        logger.error("Directory not found: %s", save_dir_path)
-    except PermissionError:
-        logger.error("Permission denied to access '%s'", save_dir_path)
+        if not self.save_dir_path.exists():
+            logger.error("Directory not found: %s", self.save_dir_path)
+            raise ValueError()
 
-
-def find_newest_changed_save():
-    global save_dir_state
-
-    newest_time = 0
-    newest_file = ""
-    try:
-        with os.scandir(save_dir_path) as entries:
-            for entry in entries:
-                if entry.name.endswith("_Temp.sav"):
-                    # Get the last modified timestamp (float representing seconds since the epoch)
-                    timestamp = entry.stat().st_mtime
-                    logger.debug("Found %s with timestamp %s", entry.name, timestamp)
-                    if entry.name not in save_dir_state:
-                        # first time we see a new temp file, we just add it
-                        save_dir_state[entry.name] = timestamp
-                    elif save_dir_state[entry.name] < timestamp:
-                        # next time, we consider it a candidate as long as it updated
-                        save_dir_state[entry.name] = timestamp
-                        if timestamp > newest_time:
-                            newest_time = timestamp
-                            newest_file = entry.name
-    except FileNotFoundError:
-        logger.error("Directory not found at '%s'", save_dir_path)
-    except PermissionError:
-        logger.error("Permission denied to access '%s'", save_dir_path)
-
-    if newest_time != 0:
-        return newest_file
-
-    return None
-
-
-def read_save_file(save_file_path):
-    working_path = "."
-
-    # this will be true if we are running an .exe and not a python script any more
-    if is_installation():
-        working_path = Path(sys.executable).parent
-    lua_file_path = os.path.join(get_user_data_dir(), "current.lua")
-    try:
-        extractor_process = subprocess.Popen(
-            [
-                os.path.join(working_path, "tools", "HadesSavesExtractor.exe"),
-                "--extract",
-                save_file_path,
-                "--out",
-                lua_file_path,
-            ],
-            creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
+        event_handler = ModifiedSaveHandler(self)
+        self.observer.schedule(
+            event_handler, str(self.save_dir_path), event_filter=[FileModifiedEvent]
         )
-        # wait to finish extracting
-        extractor_process.wait(4)
-    except FileNotFoundError:
-        logger.error("Problem starting save extractor. Aborting.")
-        return "INVALID"
-    except subprocess.TimeoutExpired:
-        logger.error("Save extraction took too long. Aborting cycle.")
-        return "INVALID"
 
-    try:
-        with open(lua_file_path, "r") as file:
-            content = file.read()
-    except FileNotFoundError:
-        logger.error("The file %s was not found.", lua_file_path)
-        return "INVALID"
-    except Exception as e:
-        logger.error("An error occurred while reading lua: %s", e)
-        return "INVALID"
+    def set_save_dir_path(self, save_dir_path: Path):
+        self.save_dir_path = save_dir_path
+        if self.save_dir_path:
+            self.initialize_save_directory()
 
-    save_data = slpp.decode("{" + content + "}")
+    def extract_save_file(self, save_file_path: str):
+        if not self.lua_file_path:
+            raise RuntimeError("Failed to create lua tempfile")
 
-    return parse_data(save_data["LUA_DATA"])
+        working_path = get_working_path()
+        try:
+            extractor_process = subprocess.Popen(
+                [
+                    # type: ignore (3rd-party)
+                    working_path / "tools" / "HadesSavesExtractor.exe",
+                    "--extract",
+                    save_file_path,
+                    "--out",
+                    str(self.lua_file_path),
+                ],
+                creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,  # type: ignore (3rd-party)
+            )
+            # wait to finish extracting
+            extractor_process.wait(4)
+        except FileNotFoundError:
+            logger.exception("Problem starting save extractor. Aborting.")
+            raise
+        except subprocess.TimeoutExpired:
+            logger.exception("Save extraction took too long. Aborting cycle.")
+            raise
+
+    def parse_save_file(self, save_file_path: str):
+        self.extract_save_file(save_file_path)
+
+        try:
+            with self.lua_file_path.open() as lua_file:
+                content = lua_file.read()
+        except FileNotFoundError:
+            logger.error("The file %s was not found.", self.lua_file_path)
+            raise
+        except Exception as e:
+            logger.exception("An error occurred while reading lua: %s", e)
+            return "INVALID"
+
+        save_data: dict[str, Any] = slpp.decode("{" + content + "}")  # type: ignore (3rd party)
+
+        return parse_data(save_data["LUA_DATA"])
+
+    def start_observing(self):
+        self.observer.start()
+
+    def stop_observing(self):
+        self.observer.stop()
 
 
-async def observer_loop():
-    # give the GUI thread a bit of breathing room on start
-    await asyncio.sleep(1)
-    while observer_running:
-        if save_dir_path_good and argus_token_good:
-            newest_changed_save = find_newest_changed_save()
-            if newest_changed_save is not None:
-                save_file_path = os.path.join(save_dir_path, newest_changed_save)
-                logger.info("Sending data for savefile " + save_file_path)
-                argus_data = read_save_file(save_file_path)
-                if argus_data == "INVALID":
-                    logger.debug("Skipping cycle")
-                else:
-                    api_client.send_run_data(argus_data)
-
-        await asyncio.sleep(5)
+save_directory_observer = SaveDirectoryObserver()

@@ -21,3 +21,10 @@ def get_user_data_dir() -> Path:
     user_data_dir.mkdir(exist_ok=True)
 
     return user_data_dir
+
+
+def get_working_path() -> Path:
+    if is_installation():
+        return Path(sys.executable).parent
+
+    return Path(".")
