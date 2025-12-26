@@ -6,7 +6,7 @@ from tempfile import NamedTemporaryFile
 from slpp import slpp
 
 from argus.network import api_client
-from argus.parsing import parse_data
+from argus.parsing.save import summarize_save
 from argus.util import get_working_path
 from argus.logging import logger
 
@@ -67,7 +67,7 @@ class SaveDirectoryObserver:
             event_handler, str(self.save_dir_path), event_filter=[FileModifiedEvent]
         )
 
-    def set_save_dir_path(self, save_dir_path: Path):
+    def set_save_dir_path(self, save_dir_path: Path | None):
         self.save_dir_path = save_dir_path
         if self.save_dir_path:
             self.initialize_save_directory()
@@ -113,7 +113,7 @@ class SaveDirectoryObserver:
 
         save_data: dict[str, Any] = slpp.decode("{" + content + "}")  # type: ignore (3rd party)
 
-        return parse_data(save_data["LUA_DATA"])
+        return summarize_save(save_data["LUA_DATA"])
 
     def start_observing(self):
         self.observer.start()

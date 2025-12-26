@@ -12,7 +12,7 @@ from argus.gui import (
 import argus.gui_components as gui_components
 from argus.info import ARGUS_VERSION
 from argus.network import api_client
-from argus.observing import observer_loop
+from argus.observing import save_directory_observer
 
 
 def backend_available():
@@ -39,9 +39,12 @@ def main():
         if not update_check():
             make_main_gui()
 
-            # set up the twitch check task that we want to do in the background on startup
+            # Set up the twitch check task that we want to do in the background on startup
             check_event_loop.create_task(check_twitch_connection())
-            check_event_loop.create_task(observer_loop())
+
+            # Start watching save files
+            save_directory_observer.initialize_save_directory()
+            save_directory_observer.start_observing()
 
     # start the Tkinter event loop
     async_mainloop(gui_components.root, check_event_loop)

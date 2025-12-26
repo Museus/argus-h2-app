@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import ttk
 from PIL import Image, ImageTk
-from pytablericons import TablerIcons, OutlineIcon
+from pytablericons import TablerIcons, OutlineIcon, FilledIcon  # type: ignore (no stub file)
 import requests
 from io import BytesIO
 
@@ -27,30 +27,36 @@ def read_png_from_url(url: str, size: int):
                 img.format,
             )
 
-        img = img.resize([size, size])
+        img = img.resize([size, size])  # type: ignore (3rd party)
 
         return ImageTk.PhotoImage(img)
     except requests.exceptions.RequestException as e:
         logger.error("Error downloading image from %s: %s", url, e)
-        return None
+        raise
     except Image.UnidentifiedImageError:
         logger.error(
-            "Error: Cannot identify image file from %s. It might not be a valid image or the format is unsupported.",
+            "Cannot identify image file from %s. It might not be a valid image or the format is unsupported.",
             url,
         )
-        return None
-    except Exception as e:
-        logger.error(e)
-        return None
+        raise
+    except Exception:
+        logger.exception("Unknown error loading image from url: %s", url)
+        raise
 
 
-def get_tabler_icon_as_tk_image(icon_enum, size=24, color="#000000", stroke_width=2.0):
-    """Loads a Tabler Icon and returns it as a Tkinter PhotoImage."""
-    icon_data = TablerIcons.load(
-        icon_enum, size=size, color=color, stroke_width=stroke_width
-    )
+def get_tabler_icon_as_tk_image(
+    icon_enum: OutlineIcon | FilledIcon,
+    size: int = 24,
+    color: str = "#000000",
+    stroke_width: float = 2.0,
+) -> ImageTk.PhotoImage:
+    """Loads an Icon and returns it as a Tkinter PhotoImage."""
 
-    return ImageTk.PhotoImage(icon_data)
+    icon_data = TablerIcons.load(icon_enum, size, color, stroke_width)
+    if not icon_data:
+        raise ValueError("Failed to load icon %s", str(icon_enum))
+
+    return ImageTk.PhotoImage(icon_data)  # type: ignore (pytablericons typing is wrong, it should use PIL.Image.Image instead of PIL.Image)
 
 
 root = tk.Tk()

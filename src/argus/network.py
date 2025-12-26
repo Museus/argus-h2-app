@@ -8,6 +8,8 @@ from argus.credentials import get_argus_token
 from argus.info import ARGUS_PROTOCOL_VERSION, EXTENSION_ID
 from argus.logging import logger
 from argus.settings import ArgusConfig
+from argus.parsing.save import SaveDataSummary
+
 
 TWITCH_AUTH_URL = "https://id.twitch.tv/oauth2/authorize"
 
@@ -138,12 +140,12 @@ class ApiClient:
 
         return response.json()
 
-    def post_run_data(self, run_data: dict[str, str]):
+    def post_run_data(self, run_data: SaveDataSummary):
         logger.info("Sending run data:\n%s", str(run_data))
         requests.post(
             f"{self.argus_backend}/run_info",
             json={
-                "runData": run_data,
+                "runData": run_data.json(),
             },
         )
 

@@ -4,38 +4,39 @@ import webbrowser
 from async_tkinter_loop import async_handler
 from tkinter import filedialog
 import os
+from pathlib import Path
 
 from argus.network import ApiClient
 from argus.info import ARGUS_VERSION
+from argus.logging import logger
 import argus.gui_components as gui_components
-import argus.observing as observing
+from argus.observing import save_directory_observer
 
 api_client = ApiClient()
 
 
-def has_sav_files(some_dir):
-    if os.path.exists(some_dir) and os.path.isdir(some_dir):
-        file_list = os.listdir(some_dir)
+def has_sav_files(dir_path: Path):
+    if not dir_path.is_dir():
+        return False
 
-        for file_item in file_list:
-            if file_item.endswith(".sav"):
-                return True
-    return False
+    return any(file_path.suffix == ".sav" for file_path in dir_path.iterdir())
 
 
-def update_save_location(save_path):
+def update_save_location(save_path_str: str):
     gui_components.save_path_entry.config(state="enabled")
     gui_components.save_path_entry.delete(0, tk.END)
-    gui_components.save_path_entry.insert(0, save_path)
+    gui_components.save_path_entry.insert(0, save_path_str)
     gui_components.save_path_entry.config(state="disabled")
 
+    save_path = Path(save_path_str)
     # try to find at least one .sav file
-    if os.path.isdir(save_path) and has_sav_files(save_path):
+    if save_path.is_dir() and has_sav_files(save_path):
         gui_components.save_path_label.config(image=gui_components.check_icon)
-        observing.set_save_dir_path(save_path)
+        save_directory_observer.set_save_dir_path(save_path)
     else:
+        logger.debug("Provided save directory contains no save files: %s", save_path)
         gui_components.save_path_label.config(image=gui_components.x_icon)
-        observing.unset_save_dir_path()
+        save_directory_observer.set_save_dir_path(None)
 
 
 def browse_save_location():
@@ -54,54 +55,48 @@ def check_save_location():
         update_save_location(default_save_location)
 
 
-def update_twitch_connection(success, argus_token, profile_pic):
-    if success:
-        gui_components.twitch_connect_label.config(
-            image=gui_components.check_icon, text="Twitch Connection"
-        )
-        gui_components.twitch_connect_button.config(text="Reconnect")
-        new_icon = gui_components.read_png_from_url(
-            profile_pic, size=gui_components.twitch_profile_label.winfo_height()
-        )
-        if new_icon is not None:
-            gui_components.twitch_profile_label.config(image=new_icon)
-            # have to save a reference for garbage collection purposes
-            gui_components.twitch_profile_label.image = new_icon
-        else:
-            gui_components.twitch_profile_label.config(
-                image=gui_components.question_icon
-            )
-        observing.set_argus_token(argus_token)
-    else:
+def update_twitch_connection_component(success: bool):
+    if not success:
         gui_components.twitch_connect_label.config(
             image=gui_components.x_icon, text="Twitch Connection"
         )
-        # argus_gui_components.twitch_connect_button.config(text="Connect")
-        observing.unset_argus_token()
+        return
+
+    gui_components.twitch_connect_label.config(
+        image=gui_components.check_icon, text="Twitch Connection"
+    )
+    gui_components.twitch_connect_button.config(text="Reconnect")
+    new_icon = gui_components.read_png_from_url(
+        profile_pic, size=gui_components.twitch_profile_label.winfo_height()
+    )
+
+    if new_icon is not None:
+        gui_components.twitch_profile_label.config(image=new_icon)
+        # have to save a reference for garbage collection purposes
+        gui_components.twitch_profile_label.image = new_icon
+    else:
+        gui_components.twitch_profile_label.config(image=gui_components.question_icon)
 
 
 async def perform_twitch_connection():
-    argus_token, profile_pic = await do_argus_auth()
-    config_argus_token = get_argus_token()
-    # we update the GUI if we got a good connection OR
-    # if we didn't get a connection, and we don't already have one from earlier
-    if argus_token is not None or config_argus_token == "FAIL":
-        update_twitch_connection(argus_token is not None, argus_token, profile_pic)
+    try:
+        api_client.authenticate_with_twitch()
+        api_client.authenticate_with_argus()
+    except Exception:
+        logger.exception("Failed to authenticate")
+        update_twitch_connection_component(False)
+
+    update_twitch_connection_component(True, api_client.profile_pic)
 
 
 async def check_twitch_connection():
     # give time to the GUI thread to finish drawing
     await asyncio.sleep(1)
 
-    argus_token, profile_pic = get_argus_token()
-
     gui_components.twitch_connect_button.config(state="enabled")
-    if argus_token != "FAIL":
-        update_twitch_connection(
-            check_argus_token_ok(argus_token), argus_token, profile_pic
-        )
-    else:
-        update_twitch_connection(False, None, None)
+    update_twitch_connection_component(
+        api_client.check_argus_token(), api_client.profile_pic
+    )
 
 
 def check_twitch_connection_wrapper():
