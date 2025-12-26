@@ -1,7 +1,7 @@
 import requests
 import semver
 import asyncio
-from async_tkinter_loop import async_mainloop
+from async_tkinter_loop import async_mainloop  # type: ignore (no stub file)
 from argus.gui import (
     check_twitch_connection,
     make_main_gui,
@@ -9,7 +9,7 @@ from argus.gui import (
     make_update_gui,
 )
 
-import argus.gui_components as gui_components
+import argus.gui.components as components
 from argus.info import ARGUS_VERSION
 from argus.network import api_client
 from argus.observing import save_directory_observer
@@ -47,7 +47,7 @@ def main():
             save_directory_observer.start_observing()
 
     # start the Tkinter event loop
-    async_mainloop(gui_components.root, check_event_loop)
+    async_mainloop(components.root, check_event_loop)
 
 
 if __name__ == "__main__":
